@@ -190,6 +190,7 @@ object DhCarryHelper : ClientModInitializer {
             SlayerBossFeature.onTick()
         }
 
+        SlayerBossFeature.initialize()
         KuudraFeature.initialize()
         TicketOverlayFeature.init()
         UserHighlighter.initialize()

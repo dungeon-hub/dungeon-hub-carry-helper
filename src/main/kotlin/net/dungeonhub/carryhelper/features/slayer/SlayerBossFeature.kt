@@ -3,6 +3,8 @@ package net.dungeonhub.carryhelper.features.slayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import net.dungeonhub.carryhelper.auth.AuthenticationHandler
 import net.dungeonhub.carryhelper.features.slayer.SlayerBoss.Companion.findSlayerType
@@ -26,6 +28,7 @@ import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
 import org.slf4j.LoggerFactory
 import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.seconds
 
 object SlayerBossFeature {
     private val logger = LoggerFactory.getLogger(SlayerBossFeature::class.java)
@@ -37,6 +40,16 @@ object SlayerBossFeature {
     private val dispatcher = Executors.newFixedThreadPool(2).asCoroutineDispatcher()
 
     private val scheduler = CoroutineScope(supervisor + dispatcher)
+
+    fun initialize() {
+        scheduler.launch {
+            while(isActive) {
+                delay(1.seconds)
+                // World entities and slayerBosses must only be accessed on the client thread
+                Minecraft.getInstance().execute { refreshSlayerBosses() }
+            }
+        }
+    }
 
     fun shutdown() {
         supervisor.cancel()
@@ -63,6 +76,9 @@ object SlayerBossFeature {
         val relatedBoss = slayerBosses.firstOrNull { it.entity == entity } ?: return
 
         slayerBosses.remove(relatedBoss)
+        // One last attempt in case the spawner tag appeared since the last refresh;
+        // a previously found spawner is kept if the armor stands are already gone.
+        relatedBoss.refresh(getEntityArmorStands(entity))
         onSlayerDeath(relatedBoss)
     }
 
@@ -117,6 +133,16 @@ object SlayerBossFeature {
         newSlayerBosses(currentSlayerBosses)
     }
 
+    /**
+     * Re-reads the armor stands of all tracked bosses, since the spawner name tag
+     * may only appear some time after the boss itself was detected.
+     */
+    fun refreshSlayerBosses() {
+        for(boss in slayerBosses) {
+            boss.refresh(getEntityArmorStands(boss.entity))
+        }
+    }
+
     fun newSlayerBosses(newSlayerBosses: Set<SlayerBoss>) {
         for(boss in newSlayerBosses) {
             if(boss !in slayerBosses) {
@@ -126,20 +152,60 @@ object SlayerBossFeature {
         }
     }
 
-    fun getEntityArmorStands(entity: Entity): Set<ArmorStand> {
-        var entityId = entity.id
-        val world = entity.level()
+    /**
+     * Collects the armor stands belonging to the mob of [baseEntity].
+     *
+     * Related entities sit consecutively after the base entity (by ascending entity id),
+     * ending in an armor stand whose custom name carries the mob's info. The stands
+     * following that name tag (found via the previous consecutive-by-id logic) and all
+     * armor stands within 1 block of it, ordered by distance, are included as well, since
+     * they carry e.g. the spawner info. Entities and names may not be fully spawned or
+     * populated yet, so this returns an empty set in that case and is meant to be called
+     * repeatedly (callers retry on a later tick).
+     */
+    fun getEntityArmorStands(baseEntity: Entity): Set<ArmorStand> {
+        val collected = mutableListOf<Entity>()
+        var current: Entity = getNextEntity(baseEntity, 1) ?: return emptySet()
 
-        val foundArmorStands = mutableSetOf<ArmorStand>()
+        // Take-while-inclusive walk over the stack: the terminating element
+        // (the name-tag armor stand) is included in the collected list.
         while(true) {
-            val entity = world.getEntity(++entityId) ?: break
+            collected.add(current)
 
-            if(entity !is ArmorStand) break
+            if(current is ArmorStand && current.hasCustomName()) break
+            if(current !is LivingEntity) break
 
-            foundArmorStands.add(entity)
+            current = getNextEntity(current, 1) ?: break
         }
 
+        val armorStand = collected.lastOrNull() as? ArmorStand
+
+        // The name tag doesn't exist yet or its name hasn't been populated yet;
+        // the caller retries on a later tick.
+        if(armorStand == null || !armorStand.hasCustomName()) return emptySet()
+
+        val foundArmorStands = mutableSetOf(armorStand)
+        val world = armorStand.level()
+
+        var nextId = armorStand.id
+        while(true) {
+            val next = world.getEntity(++nextId) ?: break
+
+            if(next !is ArmorStand) break
+
+            foundArmorStands.add(next)
+        }
+
+        world.getEntitiesOfClass(ArmorStand::class.java, armorStand.boundingBox.inflate(1.0))
+            .filter { it.position().distanceToSqr(armorStand.position()) <= 1.0 }
+            .sortedBy { it.position().distanceToSqr(armorStand.position()) }
+            .forEach { foundArmorStands.add(it) }
+
         return foundArmorStands
+    }
+
+    private fun getNextEntity(entity: Entity, offset: Int): Entity? {
+        return entity.level().getEntity(entity.id + offset)
     }
 
     fun resolveIngameCarryType(slayerBoss: SlayerBoss): IngameCarryType {

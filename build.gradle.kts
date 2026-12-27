@@ -93,7 +93,7 @@ dependencies {
     }
 
     // Render Chest for Entity Glowing Mechanics: https://maven.azureaaron.net/#/releases/net/azureaaron/render-chest
-    val renderChest = "net.azureaaron:render-chest:1.0.3+26.2"
+    val renderChest = "net.azureaaron:render-chest:2.0.0+26.3"
     implementation(renderChest)
     include(renderChest)
 

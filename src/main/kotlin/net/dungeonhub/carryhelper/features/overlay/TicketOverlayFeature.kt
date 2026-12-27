@@ -23,7 +23,7 @@ object TicketOverlayFeature {
         HudElementRegistry.attachElementBefore(
             VanillaHudElements.PLAYER_LIST,
             Identifier.fromNamespaceAndPath(MOD_ID, "ticket_overlay")
-        ) { graphics, _ -> render(graphics) }
+        ) { graphics -> render(graphics) }
     }
 
     fun render(guiGraphics: GuiGraphicsExtractor) {

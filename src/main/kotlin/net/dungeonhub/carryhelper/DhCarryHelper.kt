@@ -1,5 +1,6 @@
 package net.dungeonhub.carryhelper
 
+import com.mojang.brigadier.arguments.StringArgumentType
 import com.teamresourceful.resourcefulconfig.api.client.ResourcefulConfigScreen
 import com.teamresourceful.resourcefulconfig.api.loader.Configurator
 import kotlinx.coroutines.*
@@ -7,6 +8,7 @@ import net.dungeonhub.carryhelper.auth.AuthenticationHandler
 import net.dungeonhub.carryhelper.commands.TicketCommand
 import net.dungeonhub.carryhelper.config.Config
 import net.dungeonhub.carryhelper.features.dungeons.DungeonsFeature
+import net.dungeonhub.carryhelper.features.highlight.UserHighlighter
 import net.dungeonhub.carryhelper.features.kuudra.KuudraFeature
 import net.dungeonhub.carryhelper.features.overlay.TicketOverlayFeature
 import net.dungeonhub.carryhelper.features.slayer.EndermanSlayerArea
@@ -14,7 +16,7 @@ import net.dungeonhub.carryhelper.features.slayer.SlayerBossFeature
 import net.dungeonhub.carryhelper.logging.LogCommand
 import net.dungeonhub.carryhelper.service.MojangService
 import net.dungeonhub.carryhelper.service.TicketService
-import net.dungeonhub.carryhelper.util.MessageUtil.sendDebug
+import net.dungeonhub.carryhelper.util.MessageUtil.sendInfo
 import net.dungeonhub.carryhelper.util.MessageUtil.sendMessage
 import net.dungeonhub.carryhelper.util.ScoreboardUtil
 import net.fabricmc.api.ClientModInitializer
@@ -27,6 +29,7 @@ import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import org.slf4j.LoggerFactory
+import java.awt.Color
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -61,7 +64,7 @@ object DhCarryHelper : ClientModInitializer {
                             .then(
                                 ClientCommands.literal("currentarea").executes {
                                     Minecraft.getInstance().sendMessage(Component.literal("[CH] Current area: ${EndermanSlayerArea.getArea()?.name ?: "None found"}"))
-                                    ScoreboardUtil.getAreaLine()?.let { logger.sendDebug(it) }
+                                    ScoreboardUtil.getAreaLine()?.let { logger.sendInfo(it) }
                                     return@executes 1
                                 }
                             )
@@ -110,6 +113,20 @@ object DhCarryHelper : ClientModInitializer {
 
                                     return@executes 1
                                 }
+                            ).then(
+                                ClientCommands.literal("togglehighlight").then(
+                                    ClientCommands.argument("name", StringArgumentType.word()).executes {
+                                        val name = StringArgumentType.getString(it, "name")
+
+                                        if(UserHighlighter.highlightedUsers.containsKey(name)) {
+                                            UserHighlighter.highlightedUsers.remove(name)
+                                        } else {
+                                            UserHighlighter.highlightedUsers[name] = Color.RED.rgb
+                                        }
+
+                                        return@executes 1
+                                    }
+                                )
                             ).executes {
                                 return@executes 0
                             }
@@ -166,14 +183,17 @@ object DhCarryHelper : ClientModInitializer {
             SlayerBossFeature.shutdown()
             KuudraFeature.shutdown()
             DungeonsFeature.shutdown()
+            Config.shutdown()
         }
 
         ClientTickEvents.END_CLIENT_TICK.register {
             SlayerBossFeature.onTick()
         }
 
+        SlayerBossFeature.initialize()
         KuudraFeature.initialize()
         TicketOverlayFeature.init()
+        UserHighlighter.initialize()
     }
 
     private fun shutdown() {

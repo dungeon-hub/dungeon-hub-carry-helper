@@ -1,3 +1,4 @@
+import net.fabricmc.loom.configuration.IncludeConfigurations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -49,6 +50,13 @@ repositories {
             includeGroup("com.teamresourceful.resourcefulconfigkt")
         }
     }
+
+    maven("https://maven.azureaaron.net/releases/") {
+        name = "Aaron Maven (Render-Chest)"
+        content {
+            includeGroup("net.azureaaron")
+        }
+    }
 }
 
 dependencies {
@@ -83,6 +91,11 @@ dependencies {
         // Provided by Minecraft
         exclude(group = "org.apache.commons", module = "commons-lang3")
     }
+
+    // Render Chest for Entity Glowing Mechanics: https://maven.azureaaron.net/#/releases/net/azureaaron/render-chest
+    val renderChest = "net.azureaaron:render-chest:1.0.3+26.2"
+    implementation(renderChest)
+    include(renderChest)
 
     runtimeOnly("me.djtheredstoner:DevAuth-fabric:1.2.2")
 
@@ -170,6 +183,11 @@ tasks.shadowJar {
 
     archiveClassifier = project.property("minecraft_version").toString()
 }
+
+// Loom nests include() dependencies (JAR-in-JAR) via the default jar task, which is disabled
+// here in favor of the shadow jar. Point Loom's own nesting at the shadow jar instead: it adds
+// the jars to META-INF/jars and the matching "jars" entries to fabric.mod.json inside the jar.
+IncludeConfigurations.nestJars(project, tasks.shadowJar, configurations.named("include"))
 
 // Make jar task depend on shadowJar
 tasks.jar {

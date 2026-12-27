@@ -21,4 +21,9 @@ object TicketCategory : CategoryKt("$MOD_ID/tickets") {
         range = ticketRefreshCooldownRange
         slider = true
     }
+
+    var highlightUsers by boolean("highlight_ticket_users", true) {
+        name = Literal("Highlight ticket users")
+        description = Literal("Automatically highlight users of claimed tickets.")
+    }
 }
